@@ -1338,30 +1338,30 @@ def entry_filter_parts(params):
     date_from = first(params, "from").strip()
     date_to = first(params, "to").strip()
     if q:
-        like = f"%{q}%"
+        like = "%" + q.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
         clauses.append(
             """
             (
-              e.title LIKE ?
-              OR e.notes LIKE ?
-              OR v.name LIKE ?
+              e.title LIKE ? ESCAPE '!'
+              OR e.notes LIKE ? ESCAPE '!'
+              OR v.name LIKE ? ESCAPE '!'
               OR EXISTS (
                 SELECT 1 FROM entry_artists qea
                 JOIN artists qa ON qa.id = qea.artist_id
-                WHERE qea.entry_id = e.id AND qa.name LIKE ?
+                WHERE qea.entry_id = e.id AND qa.name LIKE ? ESCAPE '!'
               )
               OR EXISTS (
                 SELECT 1 FROM purchases qp
-                WHERE qp.entry_id = e.id AND qp.item_name LIKE ?
+                WHERE qp.entry_id = e.id AND qp.item_name LIKE ? ESCAPE '!'
               )
               OR EXISTS (
                 SELECT 1 FROM entry_links ql
-                WHERE ql.entry_id = e.id AND (ql.label LIKE ? OR ql.url LIKE ?)
+                WHERE ql.entry_id = e.id AND (ql.label LIKE ? ESCAPE '!' OR ql.url LIKE ? ESCAPE '!' OR ql.title LIKE ? ESCAPE '!')
               )
             )
             """
         )
-        values.extend([like, like, like, like, like, like, like])
+        values.extend([like] * 8)
     if artist:
         clauses.append(
             "EXISTS (SELECT 1 FROM entry_artists fea JOIN artists fa ON fa.id = fea.artist_id WHERE fea.entry_id = e.id AND fa.name = ?)"
