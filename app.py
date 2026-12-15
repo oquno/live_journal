@@ -1027,6 +1027,7 @@ def render_entry_form(values, action, submit_label, environ, errors=None):
       <label>メモ
         <textarea name="notes" rows="10">{esc(values.get('notes', ''))}</textarea>
       </label>
+      {'<label class="continue"><input type="checkbox" name="again" value="1">保存後に続けて新規登録</label>' if action == '/entries' else ''}
       <div class="form-actions">
         <button type="submit">{esc(submit_label)}</button>
         <a class="button-link secondary-button" href="{esc(action) if action != '/entries' else '/'}">キャンセル</a>
@@ -2012,6 +2013,12 @@ def page_new_entry(environ, start_response, values=None, errors=None):
         return [b""]
     conn = get_db()
     options = name_options(conn)
+    copy_id = first(parse_query(environ), "copy")
+    if values is None and copy_id.isdecimal() and len(copy_id) <= 18:
+        source = load_entry_form_values(conn, int(copy_id))
+        if source:
+            values = collect_form_values({"title": [source["title"]], "venue": [source["venue"]],
+                                          "artists": source["artists"]})
     conn.close()
     values = values or {
         "event_date": "",
@@ -2037,7 +2044,10 @@ def page_new_entry(environ, start_response, values=None, errors=None):
       {render_entry_form(values, "/entries", "保存", environ, errors)}
     </section>
     """
-    return response_html(start_response, layout("New Entry", body, environ))
+    return response_html(start_response, layout(
+        "New Entry", body, environ,
+        flash_message="保存しました。" if not errors and first(parse_query(environ), "saved") == "1" else "",
+    ))
 
 
 def handle_create_entry(environ, start_response):
@@ -2053,6 +2063,8 @@ def handle_create_entry(environ, start_response):
     conn = get_db()
     entry_id = save_entry(conn, values)
     conn.close()
+    if first(params, "again") == "1":
+        return redirect(start_response, "/entries/new?saved=1")
     return redirect(start_response, f"/entries/{entry_id}")
 
 

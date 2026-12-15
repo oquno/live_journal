@@ -1934,7 +1934,7 @@ a.heat-cell:hover {
   }
   .entry-form :is(input, textarea) { scroll-margin-block: 100px; }
 }
-.archive-tools {
+.archive-tools, .entry-form label.continue {
   display: flex;
   align-items: center;
   gap: 8px;
