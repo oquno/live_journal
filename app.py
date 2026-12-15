@@ -2224,6 +2224,24 @@ def handle_delete_entry(environ, start_response, entry_id):
     return redirect(start_response, "/")
 
 
+def frequent_artists(conn, *, artist_id=None, venue_id=None):
+    rows = conn.execute("""
+        SELECT a.id, a.name, count(*) AS total
+        FROM entry_artists ea JOIN artists a ON a.id = ea.artist_id
+        JOIN entries e ON e.id = ea.entry_id
+        WHERE e.venue_id = ? OR (a.id != ? AND e.id IN (
+            SELECT entry_id FROM entry_artists WHERE artist_id = ?
+        ))
+        GROUP BY a.id ORDER BY total DESC, a.name LIMIT 5
+    """, (venue_id, artist_id, artist_id))
+    links = " ".join(
+        f'<a href="/artists/{row["id"]}/{url_path_segment(row["name"])}">{esc(row["name"])} ({row["total"]}回)</a>'
+        for row in rows
+    )
+    label = "同じライブで見た演者" if artist_id else "この会場でよく見た演者"
+    return f'<details open><summary>{label}</summary><p class="meta-line">{links}</p></details>' if links else ""
+
+
 def page_artist(environ, start_response, artist_ref):
     if not can_view(environ):
         return redirect(start_response, "/login")
@@ -2249,8 +2267,11 @@ def page_artist(environ, start_response, artist_ref):
         (artist["id"],),
     ).fetchall()
     rows = [dict(row) for row in rows]
+    count = 0
     for row in rows:
-        row["seen_count"] = compute_seen_count(conn, artist["id"], row["id"])
+        count = row["seen_count_override"] or count + 1
+        row["seen_count"] = count
+    related = frequent_artists(conn, artist_id=artist["id"])
     external_links = artist_external_links(conn, artist["name"])
     conn.close()
     links_html = "".join(
@@ -2277,7 +2298,8 @@ def page_artist(environ, start_response, artist_ref):
       <a class="back-link" href="/">{icon('arrow')}記録一覧に戻る</a>
       <p class="eyebrow">ARTIST HISTORY</p>
       <h1>{esc(artist['name'])}</h1>
-      <p class="muted">観覧回数 {len(rows)} 回</p>
+      <p class="muted">観覧回数 {len(rows)} 回　{esc(rows[0]['event_date'] + ' 〜 ' + rows[-1]['event_date']) if rows else ''}</p>
+      {related}
       {'<p class="meta-line">' + links_html + '</p>' if links_html else ''}
       <ul class="timeline-list">{items}</ul>
     </section>
@@ -2312,6 +2334,7 @@ def page_venue(environ, start_response, venue_ref):
         """,
         (venue["id"],),
     ).fetchall()
+    related = frequent_artists(conn, venue_id=venue["id"])
     conn.close()
     items = "".join(
         f"""
@@ -2328,7 +2351,8 @@ def page_venue(environ, start_response, venue_ref):
       <a class="back-link" href="/">{icon('arrow')}記録一覧に戻る</a>
       <p class="eyebrow">VENUE HISTORY</p>
       <h1>{esc(venue['name'])}</h1>
-      <p class="muted">開催記録 {len(rows)} 件</p>
+      <p class="muted">開催記録 {len(rows)} 件　{esc(rows[-1]['event_date'] + ' 〜 ' + rows[0]['event_date']) if rows else ''}</p>
+      {related}
       <ul class="timeline-list">{items}</ul>
     </section>
     """

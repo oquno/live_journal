@@ -34,3 +34,9 @@ class ArchiveTests(unittest.TestCase):
         self.assertIn("100%", html)
         self.assertNotIn("a_b", html)
         self.assertEqual(app.on_this_day(self.db, "2024-04-01"), "")
+
+    def test_related(self):
+        html = app.frequent_artists(self.db, artist_id=1)
+        self.assertIn("A (3回)", html)
+        self.assertNotIn("Z||Z", html)
+        self.assertIn("Z||Z (3回)", app.frequent_artists(self.db, venue_id=1))
