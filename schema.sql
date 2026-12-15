@@ -91,6 +91,7 @@ CREATE TABLE IF NOT EXISTS link_candidates (
   external_id TEXT NOT NULL,
   title TEXT NOT NULL,
   url TEXT NOT NULL,
+  description TEXT,
   published_at TEXT,
   fetched_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE(source_id, external_id)

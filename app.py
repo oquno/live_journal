@@ -116,6 +116,8 @@ def migrate_legacy_entry_links(conn):
 
 
 def migrate_external_link_schema(conn):
+    if "description" not in {row["name"] for row in conn.execute("PRAGMA table_info(link_candidates)")}:
+        conn.execute("ALTER TABLE link_candidates ADD COLUMN description TEXT")
     columns = {row["name"] for row in conn.execute("PRAGMA table_info(entry_links)").fetchall()}
     for column, definition in (
         ("title", "TEXT"),
@@ -377,6 +379,7 @@ def flickr_candidates(source, api_key=None):
         candidates.append(
             {
                 "external_id": set_id,
+                "description": flickr_text(photoset.get("description")).strip(),
                 "title": title,
                 "url": url,
                 "published_at": external_date(photoset.get("date_create") or photoset.get("date_update")),
@@ -399,15 +402,17 @@ def refresh_link_source(conn, source_id):
         for candidate in candidates:
             conn.execute(
                 """
-                INSERT INTO link_candidates(source_id, external_id, title, url, published_at, fetched_at)
-                VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                INSERT INTO link_candidates(source_id, external_id, title, url, published_at, description, fetched_at)
+                VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
                 ON CONFLICT(source_id, external_id) DO UPDATE SET
                   title = excluded.title,
                   url = excluded.url,
                   published_at = excluded.published_at,
+                  description = excluded.description,
                   fetched_at = CURRENT_TIMESTAMP
                 """,
-                (source_id, candidate["external_id"], candidate["title"], candidate["url"], candidate["published_at"]),
+                (source_id, candidate["external_id"], candidate["title"], candidate["url"], candidate["published_at"],
+                 candidate.get("description")),
             )
         conn.execute(
             """
@@ -491,6 +496,7 @@ def link_candidate_matches(conn, event_date, event_title, venue):
                 "title": row["title"],
                 "url": row["url"],
                 "published_at": row["published_at"],
+                "description": row["description"],
                 "score": score,
                 "exact": pair_match and (row["kind"] != "flickr" or flickr_date == event_date),
             }
@@ -1015,7 +1021,7 @@ def render_entry_form(values, action, submit_label, environ, errors=None):
           {artist_fields}
         </div>
         <button type="button" class="secondary-button" data-add-artist>{icon('plus')}演者を追加</button>
-        <p class="hint">空の演者欄に複数行を貼り付けると、1 行ずつ追加できます。回数を空欄にすると自動計算します。数値を入れるとその回を基準に以後の回数もつながります。</p>
+        <p class="hint">演者名は改行区切りでまとめて貼り付けられます（空欄または全選択時）。回数を空欄にすると自動計算します。数値を入れるとその回を基準に以後の回数もつながります。</p>
       </fieldset>
       <fieldset>
         <legend>購入物</legend>

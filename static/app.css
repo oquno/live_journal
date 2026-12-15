@@ -854,15 +854,15 @@ a.artist-link:hover {
 }
 
 .artist-row {
-  grid-template-columns: 2fr 1fr;
+  grid-template-columns: 2fr 1fr auto;
 }
 
 .purchase-row {
-  grid-template-columns: 1.3fr 1.3fr 1fr;
+  grid-template-columns: 1.3fr 1.3fr 1fr auto;
 }
 
 .link-row {
-  grid-template-columns: 1fr 1.5fr 2fr;
+  grid-template-columns: 1fr 1.5fr 2fr auto;
 }
 
 .link-row input[type="hidden"] {
@@ -1845,7 +1845,15 @@ a.heat-cell:hover {
     padding: 16px 12px;
   }
 
-  .form-basics, .artist-row, .purchase-row, .link-row {
+  .artist-row, .purchase-row, .link-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  :is(.artist-row, .purchase-row, .link-row) input {
+    grid-column: 1;
+  }
+
+  .form-basics {
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
   }
@@ -1912,18 +1920,22 @@ a.heat-cell:hover {
 .archive-tools:has(:checked) + .cards .card { padding: 10px 14px; gap: 10px; }
 .archive-tools:has(:checked) + .cards :is(.card-summary, .artist-links, .date-month) { display: none; }
 .archive-tools:has(:checked) + .cards .date-day { font-size: 1.1rem; }
-.row-controls { grid-column: 1 / -1; display: flex; justify-content: end; gap: 4px; }
-.row-controls button {
-  padding: 4px 10px;
-  min-width: 38px;
-  min-height: 38px;
+:is(.artist-row, .purchase-row, .link-row) input { min-width: 0; }
+button.remove-row {
+  grid-area: 1 / -2 / 2 / -1;
+  align-self: center;
+  width: 36px;
+  min-height: 36px;
+  padding: 0;
+  font-size: 20px;
   background: transparent;
-  border-color: var(--line);
-  color: var(--accent);
+  border: none;
+  color: var(--muted);
   box-shadow: none;
 }
-.row-controls button:hover { background: var(--accent-soft); }
-.row-controls button:last-child { color: #a43434; }
+button.remove-row:hover { background: var(--accent-soft); color: #a43434; }
+.link-candidates summary { cursor: pointer; color: var(--accent); }
+.link-candidates textarea { display: block; margin: 8px 0; }
 @media (min-height: 600px) {
   .entry-form .form-actions {
     position: sticky;

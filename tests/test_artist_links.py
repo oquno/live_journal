@@ -56,6 +56,20 @@ class ArtistLinksTests(unittest.TestCase):
             captured["body"] = b"".join(app.application(environ, start_response)).decode()
         return captured
 
+    def test_flickr_description_in_link_candidates(self):
+        source = self.conn.execute(
+            "INSERT INTO link_sources(kind, name, flickr_user_id) VALUES ('flickr', 'Photos', '123')"
+        )
+        album = {"id": "42", "title": "Live", "date_create": "2026-01-01"}
+        payload = {"photosets": {"photoset": [album]}}
+        with patch.object(app, "flickr_api_call", return_value=payload):
+            for description in ("A\nB", "C", ""):
+                album["description"] = {"_content": description}
+                ok, message = app.refresh_link_source(self.conn, source.lastrowid)
+                self.assertTrue(ok, message)
+                matches = app.link_candidate_matches(self.conn, "2026-01-01", "", "")
+                self.assertEqual([item["description"] for item in matches], [description])
+
     def test_refresh_link_candidates(self):
         self.conn.executescript("""
             INSERT INTO link_sources(kind, name, feed_url, enabled) VALUES

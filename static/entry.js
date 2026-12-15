@@ -1,50 +1,77 @@
 (() => {
   function prepareRow(row) {
-    const controls = document.createElement('div');
-    controls.className = 'row-controls';
-    for (const [text, label, action] of [
-      ['↑', '上へ移動', () => row.previousElementSibling?.before(row)],
-      ['↓', '下へ移動', () => row.nextElementSibling?.after(row)],
-      ['行を削除', '行を削除', () => {
-        if (row.dataset.candidateId) {
-          const box = document.querySelector('#link-candidates input[data-candidate-id="' + row.dataset.candidateId + '"]');
-          if (box) box.checked = false;
-        }
-        const target = row.nextElementSibling || row.previousElementSibling;
-        const add = row.closest('fieldset').querySelector('button.secondary-button');
-        row.remove();
-        (target?.querySelector('input') || add).focus();
-      }],
-    ]) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.textContent = text;
-      button.setAttribute('aria-label', label);
-      button.addEventListener('click', () => {
-        action();
-        if (row.isConnected) button.focus();
-      });
-      controls.append(button);
-    }
-    row.append(controls);
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'remove-row';
+    button.textContent = '×';
+    button.title = '行を削除';
+    button.setAttribute('aria-label', button.title);
+    button.addEventListener('click', () => {
+      if (row.dataset.candidateId) {
+        const box = document.querySelector('#link-candidates input[data-candidate-id="' + row.dataset.candidateId + '"]');
+        if (box) box.checked = false;
+      }
+      const target = row.nextElementSibling || row.previousElementSibling;
+      const add = row.closest('fieldset').querySelector('button.secondary-button');
+      row.remove();
+      (target?.querySelector('input:not([type="hidden"])') || add).focus();
+    });
+    row.addEventListener('keydown', event => {
+      if (!event.altKey || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+      event.preventDefault();
+      if (event.key === 'ArrowUp') row.previousElementSibling?.before(row);
+      else row.nextElementSibling?.after(row);
+      event.target.focus();
+    });
+    row.append(button);
     return row;
   }
   document.querySelectorAll('.artist-row, .purchase-row, .link-row').forEach(prepareRow);
-  document.querySelector('#artist-fields').addEventListener('paste', event => {
-    if (event.target.name !== 'artists' || event.target.value) return;
-    const names = event.clipboardData.getData('text/plain').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+  const artistFields = document.querySelector('#artist-fields');
+  const splitNames = text => text.split(/\r\n?|\n/).map(line => line.trim()).filter(Boolean);
+  function artistRow(name) {
+    const row = prepareRow(document.querySelector('#artist-row-template').content.firstElementChild.cloneNode(true));
+    row.querySelector('input').value = name;
+    return row;
+  }
+  artistFields.addEventListener('paste', event => {
+    const input = event.target;
+    if (input.name !== 'artists' || input.selectionStart !== 0 || input.selectionEnd !== input.value.length) return;
+    const names = splitNames(event.clipboardData.getData('text/plain'));
     if (names.length < 2) return;
     event.preventDefault();
-    event.target.value = names.shift();
-    let row = event.target.closest('.artist-row');
-    for (const name of names) {
-      const next = prepareRow(document.querySelector('#artist-row-template').content.firstElementChild.cloneNode(true));
-      next.querySelector('input').value = name;
-      row.after(next);
-      row = next;
-    }
-    row.querySelector('input').focus();
+    input.value = names.shift();
+    const rows = names.map(artistRow);
+    input.closest('.artist-row').after(...rows);
+    rows.at(-1).querySelector('input').focus();
   });
+
+  function offerArtists(checkbox, description) {
+    const details = document.createElement('details');
+    details.innerHTML = `
+      <summary>Flickr の概要から演者を取り込む</summary>
+      <textarea rows="5" aria-label="演者名（1 行に 1 組）"></textarea>
+      <button type="button" class="secondary-button">1 行ずつ演者に追加</button>
+      <span role="status"></span>`;
+    const area = details.querySelector('textarea');
+    area.value = description.replace(/<br\s*\/?>/gi, '\n');
+    details.querySelector('button').addEventListener('click', () => {
+      const status = details.querySelector('span');
+      if ([...artistFields.querySelectorAll('input')].some(input => input.value.trim())) {
+        status.textContent = '演者名または回数が入力済みです。空欄のときだけ取り込めます。';
+        return;
+      }
+      const names = splitNames(area.value);
+      if (!names.length) {
+        status.textContent = '演者名を入力してください。';
+        return;
+      }
+      artistFields.replaceChildren(...names.map(artistRow));
+      status.textContent = names.length + ' 組を追加しました。';
+      artistFields.querySelector('input').focus();
+    });
+    checkbox.closest('label').after(details);
+  }
   const addRow = (buttonSelector, fieldsSelector, templateSelector) => {
     const addButton = document.querySelector(buttonSelector);
     const fields = document.querySelector(fieldsSelector);
@@ -120,8 +147,9 @@
           <span><strong>${escapeHtml(candidate.source_name)}</strong> ${candidate.exact ? '（自動一致）' : '（参考候補）'}<br>${escapeHtml(candidate.title)}</span>
         </label>`).join(''));
       candidateContainer.querySelectorAll('input[type="checkbox"]').forEach((checkbox) => {
+        const candidate = data.candidates.find((item) => String(item.id) === checkbox.dataset.candidateId);
+        if (candidate.kind === 'flickr' && candidate.description) offerArtists(checkbox, candidate.description);
         checkbox.addEventListener('change', () => {
-          const candidate = data.candidates.find((item) => String(item.id) === checkbox.dataset.candidateId);
           if (checkbox.checked) addCandidate(candidate);
           else removeCandidate(candidate);
         });
