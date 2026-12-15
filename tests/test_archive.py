@@ -40,3 +40,22 @@ class ArchiveTests(unittest.TestCase):
         self.assertIn("A (3回)", html)
         self.assertNotIn("Z||Z", html)
         self.assertIn("Z||Z (3回)", app.frequent_artists(self.db, venue_id=1))
+
+    def test_lineup_names_are_excluded_before_ranking(self):
+        lineup = ["秘密のコペカチータ", "秘密のコペカチータとザ・チャンス", "秘密のコペカチータとザ・チャンス大阪本店"]
+        guests = ["演者1", "演者2", "演者3", "演者4", "秘密のコペカチータ研究会"]
+        for day, artists in [("2025-05-01", lineup + guests), ("2025-05-02", lineup)]:
+            app.save_entry(self.db, app.collect_form_values({
+                "event_date": [day], "title": ["ライブ"], "venue": ["Club"], "artists": artists,
+            }))
+        ids = dict(self.db.execute("SELECT name, id FROM artists"))
+        for name in lineup:
+            html = app.frequent_artists(self.db, artist_id=ids[name])
+            for guest in guests:
+                self.assertIn(f">{guest} (1回)", html)
+            for member in lineup:
+                self.assertNotIn(f">{member} (", html)
+        venue = self.db.execute("SELECT id FROM venues WHERE name = 'Club'").fetchone()
+        html = app.frequent_artists(self.db, venue_id=venue["id"])
+        for name in lineup:
+            self.assertIn(f">{name} (2回)", html)

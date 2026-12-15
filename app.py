@@ -2247,16 +2247,37 @@ def handle_delete_entry(environ, start_response, entry_id):
     return redirect(start_response, "/")
 
 
+# 同じ編成の系列にある名義同士を共演者から除く。各行は互いに除外する名義の組。
+ARTIST_LINEUPS = (
+    ("秘密のコペカチータ", "秘密のコペカチータとザ・チャンス", "秘密のコペカチータとザ・チャンス大阪本店"),
+)
+
+
 def frequent_artists(conn, *, artist_id=None, venue_id=None):
-    rows = conn.execute("""
+    if artist_id is not None:
+        artist = conn.execute("SELECT name FROM artists WHERE id = ?", (artist_id,)).fetchone()
+        if artist is None:
+            return ""
+        name = artist["name"]
+        excluded = {name}
+        for lineup in ARTIST_LINEUPS:
+            if name in lineup:
+                excluded.update(lineup)
+        placeholders = ", ".join("?" for _ in excluded)
+        condition = f"""
+            ea.entry_id IN (SELECT entry_id FROM entry_artists WHERE artist_id = ?)
+            AND a.name NOT IN ({placeholders})
+        """
+        params = (artist_id, *excluded)
+    else:
+        condition = "ea.entry_id IN (SELECT id FROM entries WHERE venue_id = ?)"
+        params = (venue_id,)
+    rows = conn.execute(f"""
         SELECT a.id, a.name, count(*) AS total
         FROM entry_artists ea JOIN artists a ON a.id = ea.artist_id
-        JOIN entries e ON e.id = ea.entry_id
-        WHERE e.venue_id = ? OR (a.id != ? AND e.id IN (
-            SELECT entry_id FROM entry_artists WHERE artist_id = ?
-        ))
+        WHERE {condition}
         GROUP BY a.id ORDER BY total DESC, a.name LIMIT 5
-    """, (venue_id, artist_id, artist_id))
+    """, params)
     links = " ".join(
         f'<a href="/artists/{row["id"]}/{url_path_segment(row["name"])}">{esc(row["name"])} ({row["total"]}回)</a>'
         for row in rows
