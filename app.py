@@ -1372,6 +1372,18 @@ def name_options(conn):
     )
 
 
+def on_this_day(conn, today):
+    rows = conn.execute("""
+        SELECT e.id, e.event_date, e.title, v.name
+        FROM entries e JOIN venues v ON v.id = e.venue_id
+        WHERE substr(e.event_date, 6) = ? AND e.event_date < ?
+        ORDER BY e.event_date DESC, e.id DESC
+    """, (today[5:], today))
+    items = "".join(
+        f'<li><a href="/entries/{row["id"]}">{esc(row["event_date"])}　'
+        f'{esc(row["title"] or row["name"])}</a></li>' for row in rows
+    )
+    return f'<details class="memories"><summary>過去の今日</summary><ul>{items}</ul></details>' if items else ""
 
 
 def page_home(environ, start_response):
@@ -1401,6 +1413,7 @@ def page_home(environ, start_response):
     <section class="hero">
       <p class="eyebrow">YOUR LIVE ARCHIVE</p>
       <h1>ライブ記録</h1>
+      {on_this_day(conn, datetime.now().date().isoformat()) if page == 1 and not filtered else ''}
     </section>
     <form method="get" action="/" class="filters" role="search" aria-label="ライブ記録を検索">
       <label class="filter-keyword">キーワード
@@ -1424,6 +1437,7 @@ def page_home(environ, start_response):
     </div>
     <div class="archive-tools">
       <label class="compact-toggle"><input type="checkbox">コンパクト表示</label>
+      {'<a href="/random">ランダムに振り返る</a>' if total_count and not filtered else ''}
     </div>
     <section class="cards" aria-labelledby="entries-heading">{cards}</section>
     {pagination}
@@ -2073,9 +2087,19 @@ def page_entry_detail(environ, start_response, entry_id):
         return redirect(start_response, "/login")
     conn = get_db()
     loaded = load_entry(conn, entry_id)
+    neighbors = conn.execute("""
+        SELECT * FROM (
+            SELECT id, lag(id) OVER timeline AS older, lead(id) OVER timeline AS newer
+            FROM entries WINDOW timeline AS (ORDER BY event_date, created_at, id)
+        ) WHERE id = ?
+    """, (entry_id,)).fetchone()
     conn.close()
     if loaded is None:
         return response_not_found(start_response)
+    navigation = "".join(
+        f'<a href="/entries/{neighbors[key]}">{label}</a>'
+        for key, label in (("older", "← 前のライブ"), ("newer", "次のライブ →")) if neighbors[key]
+    )
     entry = loaded["entry"]
     artists = "".join(
         f"""
@@ -2133,6 +2157,7 @@ def page_entry_detail(environ, start_response, entry_id):
         <h2>メモ</h2>
         <pre class="note">{esc(entry['notes'] or '')}</pre>
       </section>
+    <nav class="actions" aria-label="開催日順">{navigation}</nav>
     </article>
     """
     title = entry['title'] or 'ライブ記録'
@@ -2353,6 +2378,13 @@ def dispatch_request(environ, start_response):
         return handle_logout(environ, start_response)
     if path == "/" and method == "GET":
         return page_home(environ, start_response)
+    if path == "/random" and method == "GET":
+        if not can_view(environ):
+            return redirect(start_response, "/login")
+        conn = get_db()
+        row = conn.execute("SELECT id FROM entries ORDER BY random() LIMIT 1").fetchone()
+        conn.close()
+        return redirect(start_response, f"/entries/{row['id']}" if row else "/")
     if path == "/stats" and method == "GET":
         return page_stats(environ, start_response)
     if path == "/entries/new" and method == "GET":

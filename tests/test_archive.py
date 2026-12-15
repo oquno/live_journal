@@ -28,3 +28,9 @@ class ArchiveTests(unittest.TestCase):
         self.assertIn("2025年4月", html)
         self.assertIn("2件", html)
         self.assertLess(html.index("Z||Z"), html.index(">A</a>"))
+
+    def test_memories_exclude_today_and_future(self):
+        html = app.on_this_day(self.db, "2025-04-01")
+        self.assertIn("100%", html)
+        self.assertNotIn("a_b", html)
+        self.assertEqual(app.on_this_day(self.db, "2024-04-01"), "")

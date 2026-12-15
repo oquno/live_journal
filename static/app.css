@@ -1942,3 +1942,5 @@ a.heat-cell:hover {
   font-size: .88rem;
 }
 .archive-tools { justify-content: space-between; }
+.memories { margin-top: 12px; color: var(--accent); }
+.memories summary { cursor: pointer; }
