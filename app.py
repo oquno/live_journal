@@ -2101,7 +2101,8 @@ def page_entry_detail(environ, start_response, entry_id):
         actions = f"""
         <div class="actions">
           <a class="button-link" href="/entries/{entry['id']}/edit">編集</a>
-          <form method="post" action="/entries/{entry['id']}/delete" class="inline-form" onsubmit="return confirm('削除しますか?');">
+          <a class="button-link secondary-button" href="/entries/new?copy={entry['id']}">複製して新規作成</a>
+          <form method="post" action="/entries/{entry['id']}/delete" class="inline-form" data-event="{esc(entry['event_date'])} {esc(entry['title'] or entry['venue_name'])}" onsubmit="return confirm(this.dataset.event + ' を削除しますか？')">
             {csrf_input(environ)}
             <button type="submit" class="danger">削除</button>
           </form>
