@@ -1165,7 +1165,7 @@ def validate_entry_form(values):
         count = count.strip()
         if not count:
             continue
-        if not count.isdigit() or int(count) <= 0:
+        if not count.isdecimal() or len(count) > 19 or not 0 < int(count) < 2**63:
             errors.append("何回目かは 1 以上の整数で入力してください。")
             break
     link_count = max(len(values["link_labels"]), len(values.get("link_titles", [])), len(values["link_urls"]))
