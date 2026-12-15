@@ -1912,6 +1912,28 @@ a.heat-cell:hover {
 .archive-tools:has(:checked) + .cards .card { padding: 10px 14px; gap: 10px; }
 .archive-tools:has(:checked) + .cards :is(.card-summary, .artist-links, .date-month) { display: none; }
 .archive-tools:has(:checked) + .cards .date-day { font-size: 1.1rem; }
+.row-controls { grid-column: 1 / -1; display: flex; justify-content: end; gap: 4px; }
+.row-controls button {
+  padding: 4px 10px;
+  min-width: 38px;
+  min-height: 38px;
+  background: transparent;
+  border-color: var(--line);
+  color: var(--accent);
+  box-shadow: none;
+}
+.row-controls button:hover { background: var(--accent-soft); }
+.row-controls button:last-child { color: #a43434; }
+@media (min-height: 600px) {
+  .entry-form .form-actions {
+    position: sticky;
+    bottom: 0;
+    background: var(--panel);
+    padding-block: 12px;
+    z-index: 2;
+  }
+  .entry-form :is(input, textarea) { scroll-margin-block: 100px; }
+}
 .archive-tools {
   display: flex;
   align-items: center;

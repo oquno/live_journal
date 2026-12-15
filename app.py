@@ -943,7 +943,7 @@ def render_entry_form(values, action, submit_label, environ, errors=None):
         artist_rows.append(
             f"""
             <div class="artist-row">
-              <input name="artists" value="{esc(artist_inputs[idx] if idx < len(artist_inputs) else '')}" placeholder="演者名" aria-label="演者名">
+              <input list="artists" name="artists" value="{esc(artist_inputs[idx] if idx < len(artist_inputs) else '')}" placeholder="演者名" aria-label="演者名">
               <input name="artist_seen_counts" value="{esc(artist_seen_counts[idx] if idx < len(artist_seen_counts) else '')}" placeholder="何回目か(任意)" aria-label="何回目か(任意)" inputmode="numeric">
             </div>
             """
@@ -1014,7 +1014,7 @@ def render_entry_form(values, action, submit_label, environ, errors=None):
           {artist_fields}
         </div>
         <button type="button" class="secondary-button" data-add-artist>{icon('plus')}演者を追加</button>
-        <p class="hint">回数を空欄にすると自動計算します。数値を入れるとその回を基準に以後の回数もつながります。</p>
+        <p class="hint">空の演者欄に複数行を貼り付けると、1 行ずつ追加できます。回数を空欄にすると自動計算します。数値を入れるとその回を基準に以後の回数もつながります。</p>
       </fieldset>
       <fieldset>
         <legend>購入物</legend>
@@ -1034,7 +1034,7 @@ def render_entry_form(values, action, submit_label, environ, errors=None):
     </form>
     <template id="artist-row-template">
       <div class="artist-row">
-        <input name="artists" value="" placeholder="演者名" aria-label="演者名">
+        <input list="artists" name="artists" value="" placeholder="演者名" aria-label="演者名">
         <input name="artist_seen_counts" value="" placeholder="何回目か(任意)" aria-label="何回目か(任意)" inputmode="numeric">
       </div>
     </template>
@@ -1053,77 +1053,7 @@ def render_entry_form(values, action, submit_label, environ, errors=None):
         <input type="hidden" name="link_candidate_ids" value="">
       </div>
     </template>
-    <script>
-      (() => {{
-        const addRow = (buttonSelector, fieldsSelector, templateSelector) => {{
-          const addButton = document.querySelector(buttonSelector);
-          const fields = document.querySelector(fieldsSelector);
-          const template = document.querySelector(templateSelector);
-          if (!addButton || !fields || !template) return;
-          addButton.addEventListener('click', () => {{
-            fields.appendChild(template.content.firstElementChild.cloneNode(true));
-          }});
-        }};
-        addRow('[data-add-artist]', '#artist-fields', '#artist-row-template');
-        addRow('[data-add-purchase]', '#purchase-fields', '#purchase-row-template');
-        addRow('[data-add-link]', '#link-fields', '#link-row-template');
-        const candidateButton = document.querySelector('[data-load-link-candidates]');
-        const candidateContainer = document.querySelector('#link-candidates');
-        const eventDate = document.querySelector('[name="event_date"]');
-        const eventTitle = document.querySelector('[name="title"]');
-        const venue = document.querySelector('[name="venue"]');
-        const linkFields = document.querySelector('#link-fields');
-        const escapeHtml = (value) => String(value).replace(/[&<>\"']/g, (character) => ({{'&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', "'": '&#39;'}}[character]));
-        const addCandidate = (candidate) => {{
-          const candidateId = String(candidate.id);
-          if ([...linkFields.querySelectorAll('[name="link_candidate_ids"]')].some((input) => input.value === candidateId)) return;
-          const row = document.querySelector('#link-row-template').content.firstElementChild.cloneNode(true);
-          row.dataset.candidateId = candidateId;
-          row.querySelector('[name="link_labels"]').value = candidate.kind === 'flickr' ? 'Flickr' : 'Blog';
-          row.querySelector('[name="link_titles"]').value = candidate.title;
-          row.querySelector('[name="link_urls"]').value = candidate.url;
-          row.querySelector('[name="link_candidate_ids"]').value = candidateId;
-          linkFields.appendChild(row);
-        }};
-        const removeCandidate = (candidate) => {{
-          const candidateId = String(candidate.id);
-          [...linkFields.querySelectorAll('.link-row[data-candidate-id]')]
-            .find((row) => row.dataset.candidateId === candidateId)?.remove();
-        }};
-        if (candidateButton) candidateButton.addEventListener('click', async () => {{
-          if (!eventDate.value) {{
-            candidateContainer.textContent = '先に開催日を入力してください。';
-            return;
-          }}
-          candidateContainer.textContent = '候補を読み込んでいます…';
-          const query = new URLSearchParams({{event_date: eventDate.value, title: eventTitle.value, venue: venue.value}});
-          try {{
-            const response = await fetch('/api/link-candidates?' + query.toString());
-            if (!response.ok) throw new Error('候補の取得に失敗しました。');
-            const data = await response.json();
-            if (!data.candidates.length) {{
-              candidateContainer.textContent = '一致する候補がありません。各リンク元の「今すぐ更新」と手動リンクをお試しください。';
-              return;
-            }}
-            candidateContainer.innerHTML = data.candidates.map((candidate) => `
-              <label class="candidate-row">
-                <input type="checkbox" data-candidate-id="${{candidate.id}}" ${{candidate.exact ? 'checked' : ''}}>
-                <span><strong>${{escapeHtml(candidate.source_name)}}</strong> ${{candidate.exact ? '（自動一致）' : '（参考候補）'}}<br>${{escapeHtml(candidate.title)}}</span>
-              </label>`).join('');
-            candidateContainer.querySelectorAll('input[type="checkbox"]').forEach((checkbox) => {{
-              checkbox.addEventListener('change', () => {{
-                const candidate = data.candidates.find((item) => String(item.id) === checkbox.dataset.candidateId);
-                if (checkbox.checked) addCandidate(candidate);
-                else removeCandidate(candidate);
-              }});
-            }});
-            data.candidates.filter((candidate) => candidate.exact).forEach((candidate) => addCandidate(candidate));
-          }} catch (error) {{
-            candidateContainer.textContent = error.message;
-          }}
-        }});
-      }})();
-    </script>
+    <script src="/static/entry.js" defer>    </script>
     """
 
 
@@ -2081,7 +2011,7 @@ def page_new_entry(environ, start_response, values=None, errors=None):
     if not require_auth(environ, start_response):
         return [b""]
     conn = get_db()
-    venues = conn.execute("SELECT name FROM venues ORDER BY name").fetchall()
+    options = name_options(conn)
     conn.close()
     values = values or {
         "event_date": "",
@@ -2090,21 +2020,20 @@ def page_new_entry(environ, start_response, values=None, errors=None):
         "notes": "",
         "artists": [""],
         "artist_seen_counts": [""],
-        "purchase_names": ["", "", ""],
-        "purchase_urls": ["", "", ""],
-        "purchase_notes": ["", "", ""],
+        "purchase_names": [""],
+        "purchase_urls": [""],
+        "purchase_notes": [""],
         "link_labels": [""],
         "link_titles": [""],
         "link_urls": [""],
         "link_candidate_ids": [""],
     }
-    venue_options = "".join(f'<option value="{esc(row["name"])}">' for row in venues)
     body = f"""
     <section class="single-column">
       <a class="back-link" href="/">{icon('arrow')}記録一覧に戻る</a>
       <p class="eyebrow">NEW ENTRY</p>
       <h1>新規記録</h1>
-      <datalist id="venues">{venue_options}</datalist>
+      {options}
       {render_entry_form(values, "/entries", "保存", environ, errors)}
     </section>
     """
@@ -2208,6 +2137,7 @@ def page_edit_entry(environ, start_response, entry_id, values=None, errors=None)
     if not require_auth(environ, start_response):
         return [b""]
     conn = get_db()
+    options = name_options(conn)
     entry_values = values or load_entry_form_values(conn, entry_id)
     conn.close()
     if entry_values is None:
@@ -2217,6 +2147,7 @@ def page_edit_entry(environ, start_response, entry_id, values=None, errors=None)
       <a class="back-link" href="/">{icon('arrow')}記録一覧に戻る</a>
       <p class="eyebrow">EDIT ENTRY</p>
       <h1>記録を編集</h1>
+      {options}
       {render_entry_form(entry_values, f"/entries/{entry_id}", "更新", environ, errors)}
     </section>
     """
@@ -2377,6 +2308,7 @@ def serve_static(start_response, path):
     if not full.startswith(static_root + os.sep) or not os.path.isfile(full):
         return response_not_found(start_response)
     content_type = {
+        ".js": "text/javascript; charset=utf-8",
         ".css": "text/css; charset=utf-8",
         ".svg": "image/svg+xml",
     }.get(os.path.splitext(full)[1], "application/octet-stream")
