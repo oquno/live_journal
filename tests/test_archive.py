@@ -21,3 +21,10 @@ class ArchiveTests(unittest.TestCase):
     def test_literal_search(self):
         for term in ("%", "_"):
             self.assertEqual(app.count_entries(self.db, {"q": [term]}), 1)
+
+    def test_month_count_across_pages_and_billing_order(self):
+        rows = app.list_entries(self.db, {}, 1, 1)
+        html = "".join(app.monthly_cards(rows))
+        self.assertIn("2025年4月", html)
+        self.assertIn("2件", html)
+        self.assertLess(html.index("Z||Z"), html.index(">A</a>"))

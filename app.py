@@ -837,10 +837,7 @@ def render_entry_card(row):
     artists = ""
     if row["artist_items"]:
         artist_links = []
-        for item in row["artist_items"].split("||"):
-            name, _, artist_id = item.partition("\t")
-            if not name:
-                continue
+        for name, artist_id in row["artist_items"]:
             artist_links.append(
                 f'<a class="typed-link artist-link" href="/artists/{artist_id}/{url_path_segment(name)}">'
                 f'{icon("mic")}{esc(name)}</a>'
@@ -1401,21 +1398,49 @@ def list_entries(conn, params, limit=None, offset=0):
     if limit is not None:
         pagination = "LIMIT ? OFFSET ?"
         values = values + [limit, offset]
-    return conn.execute(
+    rows = conn.execute(
         f"""
         SELECT e.id, e.event_date, e.title, e.notes, e.venue_id, v.name AS venue_name, v.slug AS venue_slug,
-               GROUP_CONCAT(a.name || CHAR(9) || a.id, '||') AS artist_items
+               COUNT(*) OVER (PARTITION BY substr(e.event_date, 1, 7)) AS month_count
         FROM entries e
         JOIN venues v ON v.id = e.venue_id
-        LEFT JOIN entry_artists ea ON ea.entry_id = e.id
-        LEFT JOIN artists a ON a.id = ea.artist_id
         {where}
-        GROUP BY e.id
         ORDER BY e.event_date DESC, e.created_at DESC, e.id DESC
         {pagination}
         """,
         values,
-    ).fetchall()
+    )
+    entries = {row["id"]: dict(row, artist_items=[]) for row in rows}
+    if entries:
+        placeholders = ",".join("?" for _ in entries)
+        for entry_id, name, artist_id in conn.execute(
+            f"""SELECT ea.entry_id, a.name, a.id FROM entry_artists ea
+                JOIN artists a ON a.id = ea.artist_id
+                WHERE ea.entry_id IN ({placeholders}) ORDER BY ea.billing_order, ea.id""",
+            tuple(entries),
+        ):
+            entries[entry_id]["artist_items"].append((name, artist_id))
+    return list(entries.values())
+
+
+def monthly_cards(entries):
+    month = None
+    for row in entries:
+        if row["event_date"][:7] != month:
+            month = row["event_date"][:7]
+            yield f'<h2 class="month">{esc(month[:4])}年{int(month[5:])}月 <small>{row["month_count"]}件</small></h2>'
+        yield render_entry_card(row)
+
+
+def name_options(conn):
+    return "".join(
+        f'<datalist id="{table}">' + "".join(
+            f'<option value="{esc(row["name"])}">' for row in conn.execute(f"SELECT name FROM {table} ORDER BY name")
+        ) + "</datalist>"
+        for table in ("artists", "venues")
+    )
+
+
 
 
 def page_home(environ, start_response):
@@ -1428,42 +1453,46 @@ def page_home(environ, start_response):
     page = min(positive_int(first(params, "page"), 1), total_pages)
     offset = (page - 1) * ENTRY_PAGE_SIZE
     entries = list_entries(conn, params, ENTRY_PAGE_SIZE, offset)
-    artists = conn.execute("SELECT name FROM artists ORDER BY name").fetchall()
-    venues = conn.execute("SELECT name FROM venues ORDER BY name").fetchall()
+    options = name_options(conn)
     filtered = any(first(params, key).strip() for key in ("q", "artist", "venue", "from", "to"))
     empty_title = "条件に合う記録がありません" if filtered else "最初のライブを記録しましょう"
     empty_description = "キーワードや日付を変えて、もう一度検索してみてください。" if filtered else "演者、会場、その日の余韻。大切な記憶をここに残せます。"
     empty_action = '<a class="button-link secondary-button" href="/">絞り込みを解除</a>' if filtered else (
         f'<a class="button-link" href="/entries/new">{icon("plus")}記録を追加</a>' if is_authenticated(environ) else ""
     )
-    cards = "".join(render_entry_card(row) for row in entries) or f'''
+    cards = "".join(monthly_cards(entries)) or f'''
         <div class="empty-state"><span class="empty-icon">{icon('journal')}</span>
           <h2>{empty_title}</h2><p class="muted">{empty_description}</p>{empty_action}
         </div>'''
     pagination = render_pagination(params, page, total_count, ENTRY_PAGE_SIZE)
-    artist_options = "".join(f'<option value="{esc(row["name"])}">' for row in artists)
-    venue_options = "".join(f'<option value="{esc(row["name"])}">' for row in venues)
+    expanded = any(first(params, key).strip() for key in ("artist", "venue", "from", "to"))
     body = f"""
     <section class="hero">
       <p class="eyebrow">YOUR LIVE ARCHIVE</p>
       <h1>ライブ記録</h1>
-      <p class="muted">音楽と出会った日を残して、いつでも振り返る。</p>
     </section>
     <form method="get" action="/" class="filters" role="search" aria-label="ライブ記録を検索">
       <label class="filter-keyword">キーワード
         <span class="search-input">{icon('search')}<input type="search" name="q" placeholder="イベント名、メモなど" value="{esc(first(params, 'q'))}"></span>
       </label>
-      <label>演者<input type="text" name="artist" placeholder="すべての演者" value="{esc(first(params, 'artist'))}" list="artists"></label>
-      <label>会場<input type="text" name="venue" placeholder="すべての会場" value="{esc(first(params, 'venue'))}" list="venues"></label>
-      <label>開始日<input type="date" name="from" value="{esc(first(params, 'from'))}"></label>
-      <label>終了日<input type="date" name="to" value="{esc(first(params, 'to'))}"></label>
+      <details class="advanced" {'open' if expanded else ''}>
+        <summary>詳細検索</summary>
+        <div class="criteria">
+          <label>演者<input type="text" name="artist" placeholder="すべての演者" value="{esc(first(params, 'artist'))}" list="artists"></label>
+          <label>会場<input type="text" name="venue" placeholder="すべての会場" value="{esc(first(params, 'venue'))}" list="venues"></label>
+          <label>開始日<input type="date" name="from" value="{esc(first(params, 'from'))}"></label>
+          <label>終了日<input type="date" name="to" value="{esc(first(params, 'to'))}"></label>
+        </div>
+      </details>
       <button type="submit">{icon('search')}検索</button>
     </form>
-    <datalist id="artists">{artist_options}</datalist>
-    <datalist id="venues">{venue_options}</datalist>
+    {options}
     <div class="results-heading">
       <h2 id="entries-heading">{'検索結果' if filtered else 'すべての記録'} <span class="result-count">{total_count:,}<span>件</span></span></h2>
       {'<a href="/" class="clear-filters">絞り込みを解除</a>' if filtered else '<span class="muted">新しい順</span>'}
+    </div>
+    <div class="archive-tools">
+      <label class="compact-toggle"><input type="checkbox">コンパクト表示</label>
     </div>
     <section class="cards" aria-labelledby="entries-heading">{cards}</section>
     {pagination}
