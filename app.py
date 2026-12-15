@@ -1004,6 +1004,7 @@ def render_entry_form(values, action, submit_label, environ, errors=None):
         <div class="field-actions">
           <button type="button" class="secondary-button" data-add-link>{icon('plus')}関連リンクを追加</button>
           <button type="button" class="secondary-button" data-load-link-candidates>{icon('search')}候補を読み込む</button>
+          <button type="button" class="secondary-button" data-refresh-link-candidates>同期して候補を読み込む</button>
         </div>
         <div id="link-candidates" class="link-candidates" aria-live="polite"></div>
         <p class="hint">ブログは「イベント名@会場名」、Flickr は「yyyy/MM/dd イベント名@会場名」と一致する候補を優先します。</p>
@@ -1838,7 +1839,7 @@ def page_link_settings(environ, start_response, values=None, errors=None):
     <section class="single-column">
       <p class="eyebrow">LINK SOURCES</p>
       <h1>リンク元設定</h1>
-      <p class="muted">ブログや Flickr を登録してから「今すぐ更新」すると、エントリー作成時に候補を選べます。</p>
+      <p class="muted">ブログや Flickr を登録すると、記録の追加・編集画面でまとめて同期できます。</p>
       {error_block}
       <section class="source-card">
         <h2>アーティストページの外部リンク</h2>
@@ -2015,11 +2016,27 @@ def handle_delete_link_source(environ, start_response, source_id):
 def handle_link_candidate_api(environ, start_response):
     if not is_authenticated(environ):
         return response_json(start_response, {"error": "認証が必要です。"}, "403 Forbidden")
-    params = parse_query(environ)
+    refresh = environ["REQUEST_METHOD"] == "POST"
+    params = parse_body(environ) if refresh else parse_query(environ)
+    if refresh and not verify_csrf(environ, params):
+        return response_json(start_response, {"error": "認証情報を確認できません。"}, "403 Forbidden")
     conn = get_db()
-    candidates = link_candidate_matches(conn, first(params, "event_date"), first(params, "title"), first(params, "venue"))
-    conn.close()
-    return response_json(start_response, {"candidates": candidates})
+    result = {}
+    try:
+        if refresh:
+            sources = conn.execute("SELECT id, name FROM link_sources WHERE enabled = 1 ORDER BY id").fetchall()
+            failed = []
+            for source in sources:
+                success, _ = refresh_link_source(conn, source["id"])
+                if not success:
+                    failed.append(source["name"])
+            result.update(source_count=len(sources), failed=failed)
+        result["candidates"] = link_candidate_matches(
+            conn, first(params, "event_date"), first(params, "title"), first(params, "venue")
+        )
+    finally:
+        conn.close()
+    return response_json(start_response, result)
 
 
 def page_new_entry(environ, start_response, values=None, errors=None):
@@ -2423,7 +2440,7 @@ def dispatch_request(environ, start_response):
         return handle_update_flickr_api_key(environ, start_response)
     if path == "/settings/artist-links" and method == "POST":
         return handle_update_artist_links(environ, start_response)
-    if path == "/api/link-candidates" and method == "GET":
+    if path == "/api/link-candidates" and method in ("GET", "POST"):
         return handle_link_candidate_api(environ, start_response)
 
     parts = [part for part in path.split("/") if part]

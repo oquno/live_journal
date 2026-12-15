@@ -80,26 +80,45 @@
     [...linkFields.querySelectorAll('.link-row[data-candidate-id]')]
       .find((row) => row.dataset.candidateId === candidateId)?.remove();
   };
-  if (candidateButton) candidateButton.addEventListener('click', async () => {
+  const refreshButton = document.querySelector('[data-refresh-link-candidates]');
+  async function loadCandidates(refresh) {
     if (!eventDate.value) {
       candidateContainer.textContent = '先に開催日を入力してください。';
       return;
     }
-    candidateContainer.textContent = '候補を読み込んでいます…';
+    candidateButton.disabled = refreshButton.disabled = true;
+    candidateContainer.textContent = refresh ? 'リンク元を同期しています…' : '候補を読み込んでいます…';
     const query = new URLSearchParams({event_date: eventDate.value, title: eventTitle.value, venue: venue.value});
     try {
-      const response = await fetch('/api/link-candidates?' + query.toString());
-      if (!response.ok) throw new Error('候補の取得に失敗しました。');
+      const endpoint = '/api/link-candidates';
+      if (refresh) query.set('csrf_token', refreshButton.form.elements.csrf_token.value);
+      const response = refresh
+        ? await fetch(endpoint, {method: 'POST', body: query})
+        : await fetch(endpoint + '?' + query);
+      if (!response.ok) throw new Error();
       const data = await response.json();
-      if (!data.candidates.length) {
-        candidateContainer.textContent = '一致する候補がありません。各リンク元の「今すぐ更新」と手動リンクをお試しください。';
+      if (data.source_count === 0) {
+        candidateContainer.textContent = '「リンク元」でブログや Flickr を登録し、有効にしてください。';
         return;
       }
-      candidateContainer.innerHTML = data.candidates.map((candidate) => `
+      const status = refresh ? '同期完了（' + data.source_count + '件）。' : '';
+      candidateContainer.textContent = data.failed?.length
+        ? '同期失敗（取得済みの候補を使用） ' + data.failed.join('、') + '。'
+        : status;
+      if (['event_date', 'title', 'venue'].some(name => query.get(name) !== candidateButton.form.elements[name].value)) {
+        candidateContainer.append('入力内容が変わりました。候補を読み込み直してください。');
+        return;
+      }
+      if (!data.candidates.length) {
+        candidateContainer.append('一致する候補がありません。');
+        return;
+      }
+      const selected = new Set([...linkFields.querySelectorAll('[name="link_candidate_ids"]')].map(input => input.value));
+      candidateContainer.insertAdjacentHTML('beforeend', data.candidates.map((candidate) => `
         <label class="candidate-row">
-          <input type="checkbox" data-candidate-id="${candidate.id}" ${candidate.exact ? 'checked' : ''}>
+          <input type="checkbox" data-candidate-id="${candidate.id}" ${candidate.exact || selected.has(String(candidate.id)) ? 'checked' : ''}>
           <span><strong>${escapeHtml(candidate.source_name)}</strong> ${candidate.exact ? '（自動一致）' : '（参考候補）'}<br>${escapeHtml(candidate.title)}</span>
-        </label>`).join('');
+        </label>`).join(''));
       candidateContainer.querySelectorAll('input[type="checkbox"]').forEach((checkbox) => {
         checkbox.addEventListener('change', () => {
           const candidate = data.candidates.find((item) => String(item.id) === checkbox.dataset.candidateId);
@@ -108,8 +127,12 @@
         });
       });
       data.candidates.filter((candidate) => candidate.exact).forEach((candidate) => addCandidate(candidate));
-    } catch (error) {
-      candidateContainer.textContent = error.message;
+    } catch {
+      candidateContainer.textContent = '候補の取得に失敗しました。もう一度お試しください。';
+    } finally {
+      candidateButton.disabled = refreshButton.disabled = false;
     }
-  });
+  }
+  candidateButton.addEventListener('click', () => loadCandidates(false));
+  refreshButton.addEventListener('click', () => loadCandidates(true));
 })();

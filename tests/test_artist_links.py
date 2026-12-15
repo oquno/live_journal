@@ -1,4 +1,5 @@
 import io
+import json
 import sqlite3
 import tempfile
 import unittest
@@ -54,6 +55,29 @@ class ArtistLinksTests(unittest.TestCase):
                 environ["wsgi.input"] = io.BytesIO(payload)
             captured["body"] = b"".join(app.application(environ, start_response)).decode()
         return captured
+
+    def test_refresh_link_candidates(self):
+        self.conn.executescript("""
+            INSERT INTO link_sources(kind, name, feed_url, enabled) VALUES
+            ('flickr', 'Photos', NULL, 1),
+            ('blog', 'Blog', 'https://example.org/feed', 1),
+            ('blog', 'Disabled', 'https://example.org/disabled', 0);
+        """)
+        path = "/api/link-candidates"
+        params = {"event_date": "2026-01-01", "title": "Live", "venue": "Hall"}
+        feed = b"<rss><item><title>Live@Hall</title><link>https://example.org/live</link></item></rss>"
+        with patch.object(app, "fetch_external_bytes", return_value=feed) as fetch, patch.object(
+            app, "flickr_candidates", side_effect=OSError("offline")
+        ) as flickr:
+            self.assertEqual(self.request(path, params)["status"], "403 Forbidden")
+            self.assertEqual(self.request(path, params, authenticated=True, csrf=False)["status"], "403 Forbidden")
+            self.assertEqual(self.request(path, authenticated=True)["status"], "200 OK")
+            result = json.loads(self.request(path, params, authenticated=True)["body"])
+            fetch.assert_called_once_with("https://example.org/feed")
+            flickr.assert_called_once()
+        self.assertEqual(result["source_count"], 2)
+        self.assertEqual(result["failed"], ["Photos"])
+        self.assertTrue(result["candidates"][0]["exact"])
 
     def set_accounts(self, lastfm="listener", flickr="12345@N00"):
         app.set_app_setting(self.conn, "lastfm_user", lastfm)
